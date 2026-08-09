@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#050805" />
+<title>Acoustic Dial-Up — iPhone ECM Image Test v0.5</title>
+<style>
+:root{color-scheme:dark;--bg:#050805;--fg:#72ff72;--dim:#8cb88c;--panel:#091109;--border:#1d5f1d;--warn:#ffd166;--bad:#ff7b7b}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:radial-gradient(circle at 50% 0,#0d1c0d,#030503 65%);color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
+main{max-width:980px;margin:auto;padding:18px}.title{font-size:clamp(21px,7vw,34px);letter-spacing:.06em}.sub{color:var(--dim);margin:6px 0 16px;line-height:1.5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.panel{background:rgba(6,14,6,.9);border:1px solid var(--border);border-radius:12px;padding:14px;box-shadow:0 0 24px #00360055 inset}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,textarea,select,input{font:inherit;color:var(--fg);background:#040904;border:1px solid #297629;border-radius:8px;padding:11px;min-height:44px}button{cursor:pointer;-webkit-tap-highlight-color:transparent}button:active{background:#102510}button.primary{font-weight:700;border-color:#52a852;box-shadow:0 0 14px #1a801a33}button:disabled{opacity:.45}textarea{width:100%;min-height:110px;resize:vertical}.terminal{height:280px;overflow:auto;white-space:pre-wrap;background:#010301;border:1px solid #154615;border-radius:8px;padding:12px;line-height:1.45;text-shadow:0 0 8px #43ff43aa}.status{display:inline-block;padding:5px 9px;border:1px solid #226622;border-radius:999px}.meter{height:12px;background:#061006;border:1px solid #1c521c;border-radius:99px;overflow:hidden;flex:1;min-width:110px}.meter>div{height:100%;width:0;background:#72ff72;transition:width .06s linear}.small{font-size:12px;color:#9bc39b;line-height:1.55}.warn{color:var(--warn)}.bad{color:var(--bad)}.diag{display:grid;grid-template-columns:max-content 1fr;gap:4px 10px;margin-top:8px}.diag b{font-weight:500;color:#c8ffc8}h3{margin:4px 0 10px}.pill{font-size:11px;border:1px solid #236223;border-radius:999px;padding:3px 7px;color:#a8d7a8}.preview{max-width:100%;image-rendering:auto;border:1px solid #236223;border-radius:8px;margin-top:10px;display:none}.file{width:100%;padding:8px}
+</style>
+</head>
+<body><main>
+<div class="title">ACOUSTIC DIAL-UP</div>
+<div class="sub">iPhone / Safari ECM-style image test build v0.5 — HTTPS + user-tap microphone start</div>
+
+<div class="panel" style="margin-bottom:14px">
+  <div class="row">
+    <span id="status" class="status">NO CARRIER</span>
+    <span id="safariBadge" class="pill">browser: checking…</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="listenBtn" class="primary">START LISTEN</button>
+    <button id="audioBtn">AUDIO TEST</button>
+    <button id="handshakeBtn">MODEM SOUND</button>
+    <button id="permBtn">MIC DIAG</button>
+  </div>
+  <div class="row" style="margin-top:10px"><span>MIC</span><div class="meter"><div id="meterBar"></div></div><span id="rxState" class="small">idle</span></div>
+</div>
+
+<div class="grid">
+  <section class="panel"><h3>TRANSMIT</h3>
+    <textarea id="tx" placeholder="送信文字を入力…">HELLO FROM IPHONE</textarea>
+    <div class="row"><button id="sendBtn" class="primary">SEND TEXT</button><select id="baud"><option value="300">300 baud / text robust</option><option value="600">600 baud</option><option value="1200" selected>1200 baud / image test</option></select></div>
+    <hr style="border:0;border-top:1px solid #1d5f1d;margin:14px 0">
+    <input id="imageFile" class="file" type="file" accept="image/*">
+    <img id="txPreview" class="preview" alt="image preview">
+    <div class="row" style="margin-top:10px"><button id="sendImageBtn" class="primary" disabled>SEND IMAGE</button><span id="imageInfo" class="small">画像を選択</span></div>
+    <p class="small">画像はiPhone上でJPEGへ縮小・圧縮してから音に変換します。v0.5はJPEGを小さなチャンクに分割し、各チャンクを独立CRCで検査します。各チャンクは2回送信されます。最大約3KB。</p>
+    <p class="small">ECM風: START(metadata) → CHUNK×N(各CRC-16・2回送信) → END。受信側は正常チャンクだけ保持し、全チャンクが揃ったらJPEGを復元します。</p>
+  </section>
+  <section class="panel"><h3>RECEIVE</h3>
+    <div id="terminal" class="terminal">ATZ\nOK\n[iPhone v0.5 ECM image ready]\n</div><img id="rxImage" class="preview" alt="received image">
+    <div class="row" style="margin-top:10px"><button id="clearBtn">CLEAR</button><button id="resetRxBtn">RESET IMAGE RX</button></div>
+  </section>
+</div>
+
+<div class="panel" style="margin-top:14px">
+  <b>iPhone diagnostics</b>
+  <div id="diag" class="diag small"></div>
+  <div class="small" style="margin-top:10px">GitHub Pages の <b>https://…github.io/…</b> を Safari で開き、受信側で <b>START LISTEN</b> をタップしてください。最初のマイク許可は「許可」。送信側は音量を40〜70%程度、端末間20〜60cmから試してください。v0.5では壊れたチャンクは捨て、同じチャンクの2回目を待ちます。</div>
+</div>
+</main>
+<script>
+'use strict';
+let ctx=null, stream=null, source=null, processor=null, sink=null, listening=false;
+let capture=[], preRoll=[], active=false, quietSamples=0, decodeBusy=false;
+const MARK=1200, SPACE=2200, TRAINING=28, MAX_PAYLOAD=4096, TYPE_TEXT=1, TYPE_JPEG=2, TYPE_IMG_START=0x20, TYPE_IMG_CHUNK=0x21, TYPE_IMG_END=0x22;
+const CHUNK_SIZE=96, CHUNK_REPEAT=2, CHUNK_GAP_MS=300;
+let imagePayload=null, imageMeta=null, txTransferId=0;
+let rxTransfer=null;
+const $=id=>document.getElementById(id);
+const term=s=>{ $('terminal').textContent += s; $('terminal').scrollTop=$('terminal').scrollHeight; };
+
+function isIPhone(){return /iPhone|iPod/.test(navigator.userAgent)}
+function isSafari(){return /^((?!chrome|android|crios|fxios|edgios).)*safari/i.test(navigator.userAgent)}
+function diagRow(k,v,cls=''){return `<b>${k}</b><span class="${cls}">${String(v)}</span>`}
+function updateDiag(extra={}){
+  const rows=[];
+  rows.push(diagRow('HTTPS',location.protocol==='https:'?'OK':location.protocol,location.protocol==='https:'?'':'warn'));
+  rows.push(diagRow('Secure context',window.isSecureContext?'OK':'NO',window.isSecureContext?'':'bad'));
+  rows.push(diagRow('mediaDevices',navigator.mediaDevices?'OK':'NO',navigator.mediaDevices?'':'bad'));
+  rows.push(diagRow('getUserMedia',navigator.mediaDevices?.getUserMedia?'available':'missing',navigator.mediaDevices?.getUserMedia?'':'bad'));
+  rows.push(diagRow('Device',isIPhone()?'iPhone detected':'other / unknown'));
+  rows.push(diagRow('Browser',isSafari()?'Safari':'non-Safari iOS/browser'));
+  if(ctx) rows.push(diagRow('AudioContext',`${ctx.state} / ${ctx.sampleRate} Hz`));
+  if(stream){const t=stream.getAudioTracks()[0]; rows.push(diagRow('Mic track',t?`${t.readyState} / ${t.label||'microphone'}`:'none'));}
+  for(const [k,v] of Object.entries(extra)) rows.push(diagRow(k,v,k.toLowerCase().includes('error')?'bad':''));
+  $('diag').innerHTML=rows.join('');
+  $('safariBadge').textContent=isIPhone()?(isSafari()?'iPhone Safari':'iPhone non-Safari'):(isSafari()?'Safari':'browser');
+}
+
+function crc16(bytes){let crc=0xffff;for(const b of bytes){crc^=b<<8;for(let i=0;i<8;i++)crc=(crc&0x8000)?((crc<<1)^0x1021)&0xffff:(crc<<1)&0xffff;}return crc;}
+function makeFrameBytes(type,payload){
+  const p=[...payload],len=p.length;
+  const body=[0xD3,0x91,type,(len>>8)&255,len&255,...p]; const c=crc16(body);
+  return [...Array(TRAINING).fill(0x55),...body,(c>>8)&255,c&255];
+}
+function makeTextFrame(text){return makeFrameBytes(TYPE_TEXT,new TextEncoder().encode(text));}
+function u16(n){return [(n>>8)&255,n&255];}
+function readU16(a,o){return ((a[o]<<8)|a[o+1])>>>0;}
+function newTransferId(){return Math.floor(Math.random()*65536);}
+function makeImageStartPayload(id,bytes,w,h,totalChunks){const c=crc16(bytes);return new Uint8Array([...u16(id),totalChunks,...u16(bytes.length),...u16(w),...u16(h),...u16(c)]);}
+function makeImageChunkPayload(id,index,totalChunks,data){return new Uint8Array([...u16(id),index,totalChunks,...data]);}
+function makeImageEndPayload(id,totalChunks,fileCrc){return new Uint8Array([...u16(id),totalChunks,...u16(fileCrc)]);}
+function bytesToBits(bytes){const out=[];for(const b of bytes)for(let i=7;i>=0;i--)out.push((b>>i)&1);return out;}
+function byteBits(b){const a=[];for(let i=7;i>=0;i--)a.push((b>>i)&1);return a;}
+const SYNC_BITS=[...byteBits(0xD3),...byteBits(0x91)];
+
+async function ensureAudio(){
+  if(!ctx) ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  if(ctx.state==='suspended') await ctx.resume();
+  updateDiag();
+  return ctx;
+}
+async function playTone(f,seconds,gain=.16){
+  await ensureAudio(); const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=f;g.gain.value=gain;o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+seconds);return new Promise(r=>{o.onended=r});
+}
+async function playBits(bits,baud){
+  await ensureAudio(); const sr=ctx.sampleRate,spb=sr/baud,lead=Math.floor(sr*0.60),tail=Math.floor(sr*0.18),n=Math.ceil(bits.length*spb)+lead+tail;
+  const buf=ctx.createBuffer(1,n,sr),d=buf.getChannelData(0);let phase=0;
+  for(let i=0;i<n;i++){
+    let f=MARK;
+    if(i>=lead && i<lead+bits.length*spb){const bi=Math.min(bits.length-1,Math.floor((i-lead)/spb));f=bits[bi]?MARK:SPACE;}
+    else if(i>=lead+bits.length*spb){d[i]=0;continue;}
+    phase+=2*Math.PI*f/sr; d[i]=Math.sin(phase)*0.32;
+  }
+  const src=ctx.createBufferSource(),g=ctx.createGain();g.gain.value=.95;src.buffer=buf;src.connect(g).connect(ctx.destination);src.start();return new Promise(r=>src.onended=r);
+}
+async function sendText(){
+  const text=$('tx').value;if(!text)return;const baud=+$('baud').value;
+  $('status').textContent='TRANSMITTING';term(`\n> ${text}\n`);
+  await playBits(bytesToBits(makeTextFrame(text)),baud);$('status').textContent='READY';
+}
+async function fileToCompressedJpeg(file){
+  const url=URL.createObjectURL(file);try{
+    const img=new Image();await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url});
+    let size=96,quality=.55,best=null;
+    for(let attempt=0;attempt<10;attempt++){
+      const scale=Math.min(1,size/Math.max(img.naturalWidth,img.naturalHeight));
+      const w=Math.max(1,Math.round(img.naturalWidth*scale)),h=Math.max(1,Math.round(img.naturalHeight*scale));
+      const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0,w,h);
+      const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',quality));if(!blob)throw new Error('JPEG compression failed');
+      const bytes=new Uint8Array(await blob.arrayBuffer());best={bytes,blob,w,h,quality};if(bytes.length<=3000)return best;
+      if(quality>.28)quality-=.08;else size=Math.max(40,Math.floor(size*.8));
+    }
+    return best;
+  }finally{URL.revokeObjectURL(url)}
+}
+async function prepareImage(file){
+  $('imageInfo').textContent='compressing…';$('sendImageBtn').disabled=true;
+  const r=await fileToCompressedJpeg(file);if(!r||r.bytes.length>MAX_PAYLOAD)throw new Error('画像を十分小さくできませんでした');
+  imagePayload=r.bytes;imageMeta={w:r.w,h:r.h};const u=URL.createObjectURL(r.blob),im=$('txPreview');if(im.dataset.url)URL.revokeObjectURL(im.dataset.url);im.dataset.url=u;im.src=u;im.style.display='block';
+  const chunks=Math.ceil(r.bytes.length/CHUNK_SIZE);const one=((TRAINING+2+1+2+(CHUNK_SIZE+4)+2)*8/1200)+(CHUNK_GAP_MS/1000);const sec=(2.2+chunks*CHUNK_REPEAT*one).toFixed(1);$('imageInfo').textContent=`${r.w}×${r.h} / ${r.bytes.length} B / ${chunks} chunks / 約${sec}秒`; $('sendImageBtn').disabled=false;
+}
+async function sendImage(){
+  if(!imagePayload||!imageMeta)return;
+  $('baud').value='1200'; const baud=1200; txTransferId=newTransferId();
+  const totalChunks=Math.ceil(imagePayload.length/CHUNK_SIZE), fileCrc=crc16(imagePayload);
+  $('status').textContent='TX IMAGE ECM';
+  term(`\n> [IMAGE ECM id=${txTransferId} ${imagePayload.length}B ${totalChunks} chunks]\n`);
+  const gap=ms=>new Promise(r=>setTimeout(r,ms));
+  const sendPacket=async(type,payload,label)=>{
+    await playBits(bytesToBits(makeFrameBytes(type,payload)),baud);
+    term(`[TX] ${label}\n`); await gap(CHUNK_GAP_MS);
+  };
+  const startPayload=makeImageStartPayload(txTransferId,imagePayload,imageMeta.w,imageMeta.h,totalChunks);
+  await sendPacket(TYPE_IMG_START,startPayload,'START'); await sendPacket(TYPE_IMG_START,startPayload,'START repeat');
+  for(let i=0;i<totalChunks;i++){
+    const part=imagePayload.slice(i*CHUNK_SIZE,Math.min(imagePayload.length,(i+1)*CHUNK_SIZE));
+    const p=makeImageChunkPayload(txTransferId,i,totalChunks,part);
+    for(let r=0;r<CHUNK_REPEAT;r++) await sendPacket(TYPE_IMG_CHUNK,p,`CHUNK ${i+1}/${totalChunks}${r?' repeat':''}`);
+  }
+  const endPayload=makeImageEndPayload(txTransferId,totalChunks,fileCrc);
+  await sendPacket(TYPE_IMG_END,endPayload,'END'); await sendPacket(TYPE_IMG_END,endPayload,'END repeat');
+  $('status').textContent='READY';
+}
+
+async function modemSound(){
+  await ensureAudio();$('status').textContent='DIALING';term('\nATDT 555-0133\n');
+  for(const [f,ms] of [[440,260],[980,100],[1180,100],[1650,130],[2200,160],[1200,180]]){await playTone(f,ms/1000,.14);await new Promise(r=>setTimeout(r,35));}
+  $('status').textContent='READY';term('CONNECT 300\n');
+}
+
+function tonePower(arr,start,len,f,sr){
+  const end=Math.min(arr.length,start+len),w=2*Math.PI*f/sr;let re=0,im=0,phase=0;
+  for(let i=start;i<end;i++,phase+=w){const v=arr[i];re+=v*Math.cos(phase);im-=v*Math.sin(phase);}return re*re+im*im;
+}
+function bitsAtPhase(samples,sr,baud,phase){
+  const spb=sr/baud,win=Math.max(24,Math.floor(spb*.82)),bits=[];
+  for(let p=phase;p+spb<samples.length;p+=spb){const center=p+spb*.5,start=Math.max(0,Math.floor(center-win/2));const p1=tonePower(samples,start,win,MARK,sr),p0=tonePower(samples,start,win,SPACE,sr);bits.push(p1>p0?1:0);}
+  return bits;
+}
+function findSync(bits){
+  let best=null;
+  for(let i=64;i<=bits.length-SYNC_BITS.length;i++){
+    let syncScore=0;for(let j=0;j<SYNC_BITS.length;j++)if(bits[i+j]===SYNC_BITS[j])syncScore++;
+    if(syncScore<15)continue;
+    let alt=0,n=0;const from=Math.max(0,i-192);for(let k=from;k<i;k++){const expected=((i-1-k)&1)?0:1; if(bits[k]===expected)alt++;n++;}
+    const score=syncScore+(n?alt/n*8:0); if(!best||score>best.score)best={i,score};
+  }
+  return best;
+}
+function readByte(bits,pos){if(pos+8>bits.length)return null;let b=0;for(let i=0;i<8;i++)b=(b<<1)|bits[pos+i];return b;}
+function parseCandidate(bits,syncPos){
+  let p=syncPos;const d3=readByte(bits,p),d91=readByte(bits,p+8);if(d3!==0xD3||d91!==0x91)return null;p+=16;
+  const type=readByte(bits,p);if(type==null)return null;p+=8;
+  const hi=readByte(bits,p),lo=readByte(bits,p+8);if(hi==null||lo==null)return null;const len=(hi<<8)|lo;p+=16;if(len<0||len>MAX_PAYLOAD)return null;
+  const payload=[];for(let i=0;i<len;i++){const b=readByte(bits,p);if(b==null)return null;payload.push(b);p+=8;}
+  const c1=readByte(bits,p),c2=readByte(bits,p+8);if(c1==null||c2==null)return null;const got=(c1<<8)|c2;
+  const body=[0xD3,0x91,type,hi,lo,...payload];if(crc16(body)!==got)return null;
+  return {type,payload:new Uint8Array(payload)};
+}
+function updateRxTransferUI(){
+  if(!rxTransfer)return; const got=rxTransfer.chunks.filter(Boolean).length, pct=Math.round(got/rxTransfer.totalChunks*100);
+  $('rxState').textContent=`image ${got}/${rxTransfer.totalChunks}`;
+  updateDiag({'Image receive':`${got}/${rxTransfer.totalChunks} chunks (${pct}%)`});
+}
+function tryAssembleImage(){
+  if(!rxTransfer||rxTransfer.chunks.filter(Boolean).length!==rxTransfer.totalChunks)return false;
+  let total=0;for(const c of rxTransfer.chunks)total+=c.length;const all=new Uint8Array(total);let o=0;for(const c of rxTransfer.chunks){all.set(c,o);o+=c.length;}
+  const trimmed=all.slice(0,rxTransfer.totalBytes); const c=crc16(trimmed);
+  if(c!==rxTransfer.fileCrc){term(`\n[RX IMAGE] all chunks present but file CRC mismatch got=${c.toString(16)} expected=${rxTransfer.fileCrc.toString(16)}\n`);return false;}
+  const blob=new Blob([trimmed],{type:'image/jpeg'}),url=URL.createObjectURL(blob),img=$('rxImage');if(img.dataset.url)URL.revokeObjectURL(img.dataset.url);img.dataset.url=url;img.src=url;img.style.display='block';
+  term(`\n[RX IMAGE COMPLETE] ${trimmed.length} bytes / ${rxTransfer.totalChunks} chunks / CRC OK\n`); $('status').textContent='IMAGE OK'; $('rxState').textContent='image complete'; return true;
+}
+function showReceived(frame){
+  if(frame.type===TYPE_TEXT){const txt=new TextDecoder().decode(frame.payload);term(`\n< ${txt}\n`);return `TEXT ${frame.payload.length} B`;}
+  if(frame.type===TYPE_JPEG){const blob=new Blob([frame.payload],{type:'image/jpeg'}),url=URL.createObjectURL(blob);const img=$('rxImage');if(img.dataset.url)URL.revokeObjectURL(img.dataset.url);img.dataset.url=url;img.src=url;img.style.display='block';term(`\n[RX LEGACY IMAGE] ${frame.payload.length} bytes / CRC OK\n`);return `JPEG ${frame.payload.length} B`;}
+  if(frame.type===TYPE_IMG_START){const p=frame.payload;if(p.length<11)return 'BAD START';const id=readU16(p,0),totalChunks=p[2],totalBytes=readU16(p,3),w=readU16(p,5),h=readU16(p,7),fileCrc=readU16(p,9);
+    if(!rxTransfer||rxTransfer.id!==id){rxTransfer={id,totalChunks,totalBytes,w,h,fileCrc,chunks:Array(totalChunks).fill(null),started:Date.now()};term(`\n[RX START] id=${id} ${w}×${h} ${totalBytes}B / ${totalChunks} chunks\n`);}else term(`[RX START repeat] id=${id}\n`); updateRxTransferUI(); return `START ${id}`;}
+  if(frame.type===TYPE_IMG_CHUNK){const p=frame.payload;if(p.length<4)return 'BAD CHUNK';const id=readU16(p,0),idx=p[2],total=p[3];if(!rxTransfer||rxTransfer.id!==id){term(`\n[RX] chunk for unknown transfer ${id} ignored\n`);return `ORPHAN CHUNK ${id}`;}if(total!==rxTransfer.totalChunks||idx>=total)return 'BAD CHUNK META';
+    if(!rxTransfer.chunks[idx]){rxTransfer.chunks[idx]=p.slice(4);term(`[RX ✓] chunk ${idx+1}/${total} (${p.length-4}B)\n`);}else term(`[RX dup] chunk ${idx+1}/${total}\n`);updateRxTransferUI();tryAssembleImage();return `CHUNK ${idx+1}/${total}`;}
+  if(frame.type===TYPE_IMG_END){const p=frame.payload;if(p.length<5)return 'BAD END';const id=readU16(p,0);term(`[RX END] id=${id}\n`);if(rxTransfer&&rxTransfer.id===id){const got=rxTransfer.chunks.filter(Boolean).length;if(got<rxTransfer.totalChunks){const missing=[];rxTransfer.chunks.forEach((c,i)=>{if(!c)missing.push(i+1)});term(`[RX MISSING] ${missing.join(', ')}\n`);}tryAssembleImage();}return `END ${id}`;}
+  term(`\n[RX] unknown type ${frame.type}\n`);return `TYPE ${frame.type}`;
+}
+
+async function decodeBurst(samples,sr){
+  if(decodeBusy||samples.length<sr*.22)return;decodeBusy=true;$('rxState').textContent='decoding…';await new Promise(r=>setTimeout(r,8));
+  try{
+    let bestResult=null,bestMeta=null;
+    for(const baud of [1200,600,300]){
+      const spb=sr/baud,step=Math.max(1,Math.floor(spb/40));
+      for(let phase=0;phase<spb;phase+=step){
+        const bits=bitsAtPhase(samples,sr,baud,phase),sync=findSync(bits);if(!sync)continue;const frame=parseCandidate(bits,sync.i);
+        if(frame){bestResult=frame;bestMeta={baud,phase:Math.round(phase),score:sync.score.toFixed(1)};break;}
+      }
+      if(bestResult)break;
+    }
+    if(bestResult){const desc=showReceived(bestResult);$('status').textContent='FRAME OK';if(!rxTransfer||bestResult.type===TYPE_TEXT)$('rxState').textContent='frame OK';updateDiag({'Last decode':`${desc} @${bestMeta.baud} / phase ${bestMeta.phase}`});}
+    else{$('rxState').textContent=rxTransfer?'waiting / bad chunk':'no valid frame';updateDiag({'Last decode':'burst seen; CRC/sync failed'});term('\n[RX ×] burst detected, but this packet was not valid. Waiting for duplicate/repeat…\n');}
+  }catch(e){$('rxState').textContent='decode error';updateDiag({'Decode error':`${e.name||'Error'}: ${e.message}`});}
+  finally{decodeBusy=false;}
+}
+
+function consumeAudio(input,sr){
+  let rms=0;for(const v of input)rms+=v*v;rms=Math.sqrt(rms/input.length);$('meterBar').style.width=Math.min(100,rms*1100)+'%';
+  const startTh=.007,stopTh=.0035,preMax=Math.floor(sr*.18);
+  if(!active){preRoll.push(...input);if(preRoll.length>preMax)preRoll.splice(0,preRoll.length-preMax);if(rms>startTh){active=true;capture=preRoll.slice();quietSamples=0;$('rxState').textContent='carrier/burst';$('status').textContent='RECEIVING';}}
+  if(active){capture.push(...input);if(rms<stopTh)quietSamples+=input.length;else quietSamples=0;if(quietSamples>sr*.20||capture.length>sr*5){const done=capture.slice();active=false;capture=[];preRoll=[];quietSamples=0;decodeBurst(done,sr);}}
+}
+
+function envError(){
+  if(!window.isSecureContext)return 'HTTPSではありません。GitHub Pages の github.io URL を開いてください。';
+  if(!navigator.mediaDevices?.getUserMedia)return 'このブラウザでは getUserMedia が利用できません。iPhoneではSafariで試してください。';
+  return '';
+}
+function errorHint(e){
+  const m={NotAllowedError:'マイク権限が拒否されています。Safariのサイト設定でこのWebサイトのマイクを「許可」にして再読み込みしてください。',NotFoundError:'マイクが見つかりません。',NotReadableError:'マイクを開始できません。通話・録音など他アプリを終了して再試行してください。',AbortError:'マイク開始が中断されました。ページを再読み込みしてください。',SecurityError:'ブラウザのセキュリティ設定でマイクが拒否されています。',OverconstrainedError:'音声制約に対応していません。'};return m[e.name]||e.message||String(e);
+}
+async function stopListen(){
+  if(processor){processor.onaudioprocess=null;try{processor.disconnect()}catch{}processor=null}if(source){try{source.disconnect()}catch{}source=null}if(sink){try{sink.disconnect()}catch{}sink=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  listening=false;active=false;capture=[];preRoll=[];quietSamples=0;$('listenBtn').textContent='START LISTEN';$('rxState').textContent='idle';$('status').textContent='READY';$('meterBar').style.width='0%';updateDiag();
+}
+async function startListen(){
+  if(listening){await stopListen();return;}
+  const env=envError();if(env)throw new Error(env);
+  // iOS: AudioContext resume and getUserMedia are kept inside this user click path.
+  await ensureAudio();
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});}
+  catch(first){updateDiag({'Mic error':`${first.name}: ${errorHint(first)}`});throw first;}
+  if(ctx.state==='suspended')await ctx.resume();
+  source=ctx.createMediaStreamSource(stream);processor=ctx.createScriptProcessor(1024,1,1);sink=ctx.createGain();sink.gain.value=0;
+  processor.onaudioprocess=e=>consumeAudio(e.inputBuffer.getChannelData(0),ctx.sampleRate);source.connect(processor);processor.connect(sink);sink.connect(ctx.destination);
+  const track=stream.getAudioTracks()[0];if(track){track.onended=()=>{if(listening){term('\n[MIC] track ended by browser/OS\n');stopListen();}};}
+  listening=true;$('listenBtn').textContent='STOP LISTEN';$('rxState').textContent='listening';$('status').textContent='LISTENING';updateDiag({'Mic permission':'OK'});term('\n[MIC] listening started\n');
+}
+async function micDiag(){
+  const env=envError();if(env){term(`\n[MIC] ${env}\n`);updateDiag({'Mic error':env});return;}
+  try{await ensureAudio();const s=await navigator.mediaDevices.getUserMedia({audio:true,video:false});const t=s.getAudioTracks()[0];term(`\n[MIC] permission OK${t?.label?' — '+t.label:''}\n`);s.getTracks().forEach(x=>x.stop());updateDiag({'Mic diagnostic':'permission OK'});}
+  catch(e){const hint=errorHint(e);term(`\n[MIC ${e.name||'ERR'}] ${hint}\n`);updateDiag({'Mic error':`${e.name||'Error'}: ${hint}`});}
+}
+
+$('listenBtn').onclick=()=>startListen().catch(e=>{const hint=errorHint(e);$('rxState').textContent='MIC ERROR';$('status').textContent='MIC ERROR';term(`\n[ERR ${e.name||''}] ${hint}\n`);updateDiag({'Mic error':`${e.name||'Error'}: ${hint}`});});
+$('audioBtn').onclick=async()=>{try{await playTone(1200,.45,.13);$('status').textContent='AUDIO OK';updateDiag();}catch(e){term(`\n[AUDIO] ${e.message}\n`);}};
+$('permBtn').onclick=micDiag;$('sendBtn').onclick=()=>sendText().catch(e=>term(`\n[TX ERR] ${e.message}\n`));$('imageFile').onchange=e=>{const f=e.target.files?.[0];if(f)prepareImage(f).catch(err=>term(`\n[IMAGE ERR] ${err.message}\n`));};$('sendImageBtn').onclick=()=>sendImage().catch(e=>term(`\n[IMAGE TX ERR] ${e.message}\n`));$('handshakeBtn').onclick=()=>modemSound().catch(e=>term(`\n[AUDIO ERR] ${e.message}\n`));$('clearBtn').onclick=()=>$('terminal').textContent='';$('resetRxBtn').onclick=()=>{rxTransfer=null;$('rxState').textContent=listening?'listening':'idle';$('rxImage').style.display='none';term('\n[RX] image session reset\n');};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&listening)stopListen();});window.addEventListener('pagehide',()=>{if(listening)stopListen();});
+updateDiag();
+</script></body></html>
